@@ -1,0 +1,7 @@
+# Copy to backend.hcl (git-ignored) and fill in the bucket from the bootstrap
+# output `state_bucket_name`. Then: terraform -chdir=infra init -backend-config=backend.hcl
+bucket       = "ai-status-monitor-tfstate-xxxxxxxx"
+key          = "ai-status-monitor/terraform.tfstate"
+region       = "us-east-1"
+use_lockfile = true
+encrypt      = true
