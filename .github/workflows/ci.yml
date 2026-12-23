@@ -44,3 +44,29 @@ jobs:
 
       - name: Build
         run: npm run build
+
+  collector:
+    name: Collector
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: collector
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: collector/package-lock.json
+
+      - name: Install dependencies (exact versions from the lockfile)
+        run: npm ci
+
+      - name: Type-check
+        run: npm run typecheck
+
+      - name: Test
+        run: npm test
