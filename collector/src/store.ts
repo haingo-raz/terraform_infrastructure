@@ -72,8 +72,13 @@ export function makeStore(ddb: DynamoDBDocumentClient, table: string): Store {
           Key: { pk: serviceKey(slug), sk: "SUMMARY" },
           // firstSeenAt is written only on the first run, then preserved.
           UpdateExpression:
-            "SET #name = :name, #url = :url, indicator = :indicator, description = :description, components = :components, fetchedAt = :fetchedAt, firstSeenAt = if_not_exists(firstSeenAt, :fetchedAt)",
-          ExpressionAttributeNames: { "#name": "name", "#url": "url" },
+            "SET #name = :name, #url = :url, #indicator = :indicator, #description = :description, components = :components, fetchedAt = :fetchedAt, firstSeenAt = if_not_exists(firstSeenAt, :fetchedAt)",
+          ExpressionAttributeNames: {
+            "#name": "name",
+            "#url": "url",
+            "#indicator": "indicator",
+            "#description": "description",
+          },
           ExpressionAttributeValues: {
             ":name": summary.name,
             ":url": summary.url,
