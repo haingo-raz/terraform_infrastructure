@@ -1,5 +1,18 @@
 locals {
-  oidc_host = "token.actions.githubusercontent.com"
+  oidc_host  = "token.actions.githubusercontent.com"
+  repo_owner = split("/", var.github_repository)[0]
+  repo_name  = split("/", var.github_repository)[1]
+
+  # GitHub may send the OIDC subject with or without immutable owner/repo IDs
+  # (repo:OWNER@<id>/REPO@<id>:...), so match both forms with StringLike.
+  sub_pull_request = [
+    "repo:${local.repo_owner}/${local.repo_name}:pull_request",
+    "repo:${local.repo_owner}@*/${local.repo_name}@*:pull_request",
+  ]
+  sub_production = [
+    "repo:${local.repo_owner}/${local.repo_name}:environment:production",
+    "repo:${local.repo_owner}@*/${local.repo_name}@*:environment:production",
+  ]
 }
 
 # --- Shared state access: both roles read and write the Terraform state. ---
@@ -28,9 +41,9 @@ data "aws_iam_policy_document" "plan_trust" {
       values   = ["sts.amazonaws.com"]
     }
     condition {
-      test     = "StringEquals"
+      test     = "StringLike"
       variable = "${local.oidc_host}:sub"
-      values   = ["repo:${var.github_repository}:pull_request"]
+      values   = local.sub_pull_request
     }
   }
 }
@@ -65,9 +78,9 @@ data "aws_iam_policy_document" "apply_trust" {
       values   = ["sts.amazonaws.com"]
     }
     condition {
-      test     = "StringEquals"
+      test     = "StringLike"
       variable = "${local.oidc_host}:sub"
-      values   = ["repo:${var.github_repository}:environment:production"]
+      values   = local.sub_production
     }
   }
 }
