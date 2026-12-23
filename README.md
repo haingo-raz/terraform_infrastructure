@@ -11,7 +11,7 @@ Actions using short-lived OIDC credentials.
   computes recent availability, and writes a dated snapshot to DynamoDB.
 - A read API returns the latest snapshots as JSON.
 - A static Next.js dashboard renders the current status and recent incidents,
-  served through CloudFront with the API behind the same origin.
+  hosted on Vercel and reading the API over HTTPS.
 
 ## Architecture
 
@@ -19,9 +19,8 @@ Actions using short-lived OIDC credentials.
 flowchart LR
   EB[EventBridge schedule] --> COL[Collector Lambda]
   COL --> DDB[(DynamoDB)]
-  USER[Browser] --> CF[CloudFront]
-  CF -->|/*| S3[(S3 static site)]
-  CF -->|/api/*| APIGW[API Gateway HTTP API] --> API[API Lambda] --> DDB
+  USER[Browser] --> VERCEL[Vercel static site]
+  USER -->|/api/status| APIGW[API Gateway HTTP API] --> API[API Lambda] --> DDB
 ```
 
 | Layer | Service |
@@ -29,8 +28,8 @@ flowchart LR
 | Schedule | Amazon EventBridge (daily cron) |
 | Compute | AWS Lambda (`nodejs22.x`) — a collector and a read API |
 | Storage | Amazon DynamoDB (single table, on-demand, TTL) |
-| API | Amazon API Gateway (HTTP API) |
-| Delivery | Amazon CloudFront + private Amazon S3 bucket (Origin Access Control) |
+| API | Amazon API Gateway (HTTP API, CORS-enabled) |
+| Hosting | Vercel (static site, HTTPS/CDN) |
 | State & CI identity | S3 (Terraform state) + IAM OpenID Connect provider |
 
 ## Tech stack
@@ -43,7 +42,7 @@ flowchart LR
 - [AWS SDK for JavaScript v3](https://docs.aws.amazon.com/sdk-for-javascript/v3/developer-guide/welcome.html)
   (DynamoDB) and [Zod](https://zod.dev/) for feed validation
 - [Next.js](https://nextjs.org/) (App Router, static export) with
-  [React](https://react.dev/)
+  [React](https://react.dev/), hosted on [Vercel](https://vercel.com/)
 - [Vitest](https://vitest.dev/) for unit tests
 - [GitHub Actions](https://docs.github.com/actions) for CI/CD
 
@@ -67,7 +66,8 @@ Install these and make sure each is on your `PATH`:
 - [Terraform](https://developer.hashicorp.com/terraform/install) 1.10 or newer
 - [AWS CLI v2](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html)
 - An [AWS account](https://aws.amazon.com/) with credentials configured
-  (`aws configure`) for deployment
+  (`aws configure`) for the backend
+- A [Vercel account](https://vercel.com/) for hosting the dashboard
 
 ## Local development
 
@@ -116,7 +116,7 @@ in your own values.
 
 | Copy | To | Purpose |
 | --- | --- | --- |
-| `dashboard/.env.local.example` | `dashboard/.env.local` | API base URL for local dev (optional) |
+| `dashboard/.env.local.example` | `dashboard/.env.local` | API base URL for local dev |
 | `infra/backend.hcl.example` | `infra/backend.hcl` | Terraform S3 state backend settings |
 | `infra/bootstrap/terraform.tfvars.example` | `infra/bootstrap/terraform.tfvars` | Bootstrap inputs (region, repository) |
 
@@ -144,17 +144,23 @@ In the repository settings, add:
 - **Variable:** `AWS_REGION`
 - **Environment:** `production` (used by the apply and deploy jobs)
 
-### 3. Continuous delivery
+### 3. Continuous delivery (backend)
 
 - **Pull request** → `terraform plan` runs with the read-only plan role and
   posts a summary.
 - **Merge to `main`** → the deploy workflow assumes the apply role, applies the
-  stack, uploads the dashboard to S3, invalidates CloudFront, and seeds the
-  first data snapshot.
+  stack, and seeds the first data snapshot.
 - **Teardown** is a manual workflow that destroys the application stack.
 
 Authentication uses GitHub's OIDC token exchanged for a short-lived AWS role
 session via `sts:AssumeRoleWithWebIdentity`.
+
+### 4. Dashboard (Vercel)
+
+Import the repository into Vercel with the project root set to `dashboard/`,
+and add an environment variable `NEXT_PUBLIC_API_BASE` with the API base URL
+(the `api_url` Terraform output). Vercel builds the static export and serves it
+over HTTPS; the CORS-enabled API accepts the browser's cross-origin requests.
 
 ## Data sources
 

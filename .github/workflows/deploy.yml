@@ -32,23 +32,11 @@ jobs:
           npm ci
           npm run build
 
-      - name: Build the dashboard
-        working-directory: dashboard
-        run: |
-          npm ci
-          npm run build
-
       - name: Upload collector bundles
         uses: actions/upload-artifact@v4
         with:
           name: collector-dist
           path: collector/dist
-
-      - name: Upload dashboard site
-        uses: actions/upload-artifact@v4
-        with:
-          name: dashboard-out
-          path: dashboard/out
 
   infra:
     name: Terraform apply
@@ -56,9 +44,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: production
     outputs:
-      site_url: ${{ steps.tf.outputs.site_url }}
-      bucket: ${{ steps.tf.outputs.bucket }}
-      distribution_id: ${{ steps.tf.outputs.distribution_id }}
+      api_url: ${{ steps.tf.outputs.api_url }}
       collector_function: ${{ steps.tf.outputs.collector_function }}
     steps:
       - name: Check out the code
@@ -103,57 +89,11 @@ jobs:
         working-directory: infra
         run: |
           {
-            echo "site_url=$(terraform output -raw site_url)"
-            echo "bucket=$(terraform output -raw site_bucket_name)"
-            echo "distribution_id=$(terraform output -raw distribution_id)"
+            echo "api_url=$(terraform output -raw api_url)"
             echo "collector_function=$(terraform output -raw collector_function_name)"
           } >> "$GITHUB_OUTPUT"
           echo "### Deployed" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Live: $(terraform output -raw site_url)" >> "$GITHUB_STEP_SUMMARY"
-
-  site:
-    name: Publish site
-    needs: infra
-    runs-on: ubuntu-latest
-    environment: production
-    steps:
-      - name: Download dashboard site
-        uses: actions/download-artifact@v4
-        with:
-          name: dashboard-out
-          path: out
-
-      - name: Configure AWS credentials (apply role, OIDC)
-        uses: aws-actions/configure-aws-credentials@v4
-        with:
-          role-to-assume: ${{ secrets.AWS_APPLY_ROLE_ARN }}
-          aws-region: ${{ vars.AWS_REGION }}
-
-      - name: Sync the site to S3
-        run: aws s3 sync out "s3://${{ needs.infra.outputs.bucket }}" --delete
-
-      - name: Invalidate CloudFront
-        run: >
-          aws cloudfront create-invalidation
-          --distribution-id "${{ needs.infra.outputs.distribution_id }}"
-          --paths "/*"
-
-      - name: Smoke test the API
-        continue-on-error: true
-        run: |
-          url="${{ needs.infra.outputs.site_url }}/api/status"
-          for i in $(seq 1 20); do
-            code=$(curl -s -o body.json -w "%{http_code}" "$url" || echo 000)
-            if [ "$code" = "200" ]; then
-              echo "### Smoke test: 200 OK" >> "$GITHUB_STEP_SUMMARY"
-              echo "Live: ${{ needs.infra.outputs.site_url }}" >> "$GITHUB_STEP_SUMMARY"
-              exit 0
-            fi
-            echo "attempt $i: HTTP $code, retrying in 20s"
-            sleep 20
-          done
-          echo "### Smoke test: not reachable yet" >> "$GITHUB_STEP_SUMMARY"
-          echo "A new CloudFront distribution can take 10-15 min to propagate." >> "$GITHUB_STEP_SUMMARY"
+          echo "- API: $(terraform output -raw api_url)/api/status" >> "$GITHUB_STEP_SUMMARY"
 
   seed:
     name: Seed data
@@ -180,3 +120,18 @@ jobs:
             echo
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Smoke test the API
+        continue-on-error: true
+        run: |
+          url="${{ needs.infra.outputs.api_url }}/api/status"
+          for i in $(seq 1 10); do
+            code=$(curl -s -o body.json -w "%{http_code}" "$url" || echo 000)
+            if [ "$code" = "200" ]; then
+              echo "### Smoke test: 200 OK" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo "attempt $i: HTTP $code, retrying in 10s"
+            sleep 10
+          done
+          echo "### Smoke test: API not reachable yet" >> "$GITHUB_STEP_SUMMARY"

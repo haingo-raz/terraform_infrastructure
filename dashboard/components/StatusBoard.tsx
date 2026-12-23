@@ -5,8 +5,7 @@ import type { StatusResponse } from "@/lib/types";
 import { formatDateTime } from "@/lib/format";
 import ServiceCard from "./ServiceCard";
 
-// In production the site and the API share one domain, so a relative path works.
-// For `npm run dev` against a deployed API, set NEXT_PUBLIC_API_BASE in .env.local.
+// Base URL of the status API, set via NEXT_PUBLIC_API_BASE at build time.
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "";
 const REFRESH_MS = 5 * 60 * 1000;
 

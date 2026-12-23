@@ -9,3 +9,9 @@ variable "project_name" {
   description = "Name prefix for resources in this project."
   default     = "ai-status-monitor"
 }
+
+variable "allowed_origins" {
+  type        = list(string)
+  description = "Origins allowed to call the API via CORS. Defaults to any origin for the public read-only endpoint."
+  default     = ["*"]
+}
