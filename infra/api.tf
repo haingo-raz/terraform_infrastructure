@@ -27,6 +27,12 @@ resource "aws_apigatewayv2_stage" "default" {
   api_id      = aws_apigatewayv2_api.status.id
   name        = "$default"
   auto_deploy = true
+
+  # Caps request throughput so a flood on the public endpoint cannot run up cost.
+  default_route_settings {
+    throttling_rate_limit  = 20
+    throttling_burst_limit = 40
+  }
 }
 
 resource "aws_lambda_permission" "apigw" {
