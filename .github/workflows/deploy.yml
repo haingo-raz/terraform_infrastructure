@@ -109,10 +109,11 @@ jobs:
 
       - name: Invoke the collector once
         run: |
-          aws lambda invoke \
+          err=$(aws lambda invoke \
             --function-name "${{ needs.infra.outputs.collector_function }}" \
             --cli-binary-format raw-in-base64-out \
-            response.json
+            --query 'FunctionError' --output text \
+            response.json)
           {
             echo "### Seed run"
             echo '```json'
@@ -120,18 +121,27 @@ jobs:
             echo
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$err" != "None" ]; then
+            echo "Collector returned a function error: $err"
+            exit 1
+          fi
 
       - name: Smoke test the API
-        continue-on-error: true
         run: |
           url="${{ needs.infra.outputs.api_url }}/api/status"
           for i in $(seq 1 10); do
             code=$(curl -s -o body.json -w "%{http_code}" "$url" || echo 000)
             if [ "$code" = "200" ]; then
-              echo "### Smoke test: 200 OK" >> "$GITHUB_STEP_SUMMARY"
-              exit 0
+              ok=$(jq -r '.lastRun.okCount // 0' body.json)
+              if [ "$ok" -gt 0 ]; then
+                echo "### Smoke test: $ok providers OK" >> "$GITHUB_STEP_SUMMARY"
+                exit 0
+              fi
+              echo "attempt $i: HTTP 200 but okCount=$ok, retrying in 10s"
+            else
+              echo "attempt $i: HTTP $code, retrying in 10s"
             fi
-            echo "attempt $i: HTTP $code, retrying in 10s"
             sleep 10
           done
-          echo "### Smoke test: API not reachable yet" >> "$GITHUB_STEP_SUMMARY"
+          echo "### Smoke test failed: API returned no data" >> "$GITHUB_STEP_SUMMARY"
+          exit 1
